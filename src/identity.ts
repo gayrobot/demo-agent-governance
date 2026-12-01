@@ -24,7 +24,9 @@
  *   finding in the lifecycle demo), carried in the `ref` claim.
  * - Every clock is required. Keys and token ids may be passed in, so a deterministic lab
  *   can supply its own; by default keys are generated in memory and ids are random.
- * - Okta's sign-in verifier stays in the helpdesk, with the rest of its Okta code.
+ * - `OktaSubjectVerifier` (below) checks a sign-in token from a real Okta custom
+ *   authorization server, with keys from `okta.ts`'s `JwksKeySet`. It lives here because
+ *   only this module can mint a `Principal`. Ported from the helpdesk at `189cf9a`.
  *
  * Tokens never go to the model, the logs, a page or storage.
  */
@@ -279,6 +281,59 @@ export class TokenVerifier {
       if (!isInt(claims.nbf)) throw new TokenError("nbf must be an integer");
       if (claims.nbf > t + MAX_CLOCK_SKEW_SECONDS) throw new TokenError("token not yet valid");
     }
+    return new Principal(MINT, claims.sub, issuer, claims.jti);
+  }
+}
+
+// ---------------------------------------------------------------- Okta sign-in
+
+export interface OktaSubjectVerifierConfig {
+  /** The custom authorization server, e.g. `https://<org>.okta.com/oauth2/<id>`. */
+  issuer: string;
+  /** That server's audience (Okta gives each server one). */
+  audience: string;
+  /** The sign-in app's client id: only tokens it obtained count as a sign-in. */
+  clientId: string;
+  keys: KeySet;
+  /** The longest access token lifetime accepted, in seconds. */
+  maxLifetimeSeconds: number;
+  /** Which subjects may sign in, e.g. directory-shaped emails. */
+  subjectPattern: RegExp;
+  /** Seconds since the epoch. The caller's clock. */
+  now: () => number;
+}
+
+/**
+ * Verifies an Okta access token from the sign-in app and returns the principal it names.
+ * Same strictness as `TokenVerifier`, with Okta's shape: RS256 with a key from the
+ * configured key set by `kid`, `cid` naming the sign-in app, and `sub` the user's login,
+ * which must match `subjectPattern` (so an Okta admin account can't sign in as a
+ * requester). A delegated token (one with `act`) is refused here: a grant is not a
+ * sign-in. From `helpdesk-agent/web/src/identity.ts` at `189cf9a`, with the subject
+ * pattern and the clock passed in.
+ */
+export class OktaSubjectVerifier {
+  private readonly config: OktaSubjectVerifierConfig;
+
+  constructor(config: OktaSubjectVerifierConfig) {
+    this.config = { ...config };
+  }
+
+  async verify(token: string): Promise<Principal> {
+    const { issuer, audience, clientId, keys, maxLifetimeSeconds, subjectPattern, now } =
+      this.config;
+    const { payload } = await verifyJwsWithKeySet(token, keys, "RS256");
+    const claims = parseClaims(payload);
+    requireClaims(claims, ["iss", "sub", "aud", "exp", "iat", "jti", "cid"]);
+    if (claims.iss !== issuer) throw new TokenError("wrong issuer");
+    if (claims.aud !== audience) throw new TokenError("wrong audience"); // exactly, not an array
+    if (claims.cid !== clientId) throw new TokenError("not issued to the sign-in app");
+    if ("act" in claims) throw new TokenError("a delegated token is not a sign-in");
+    if (typeof claims.sub !== "string" || !subjectPattern.test(claims.sub)) {
+      throw new TokenError("subject not allowed");
+    }
+    if (typeof claims.jti !== "string" || !claims.jti) throw new TokenError("bad jti");
+    checkTimes(claims, now(), maxLifetimeSeconds);
     return new Principal(MINT, claims.sub, issuer, claims.jti);
   }
 }
