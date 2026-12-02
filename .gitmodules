@@ -1,0 +1,3 @@
+[submodule "vendor/rules"]
+	path = vendor/rules
+	url = https://github.com/gayrobot/lab-rules
