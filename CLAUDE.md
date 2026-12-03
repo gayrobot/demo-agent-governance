@@ -4,6 +4,24 @@ Shared governance code for two Savory Air demos: `gayrobot/helpdesk-agent` and `
 
 The code starts as a copy of the helpdesk's modules at `dc26b4e`, made generic: callers supply clocks, keys, configuration and the rules for who may request, who may approve and which grant a call needs. Nothing here knows about a helpdesk, a directory, a registry or a scenario.
 
+## Shared rules
+
+This repo follows the lab's shared rules in `gayrobot/lab-rules`, pinned as a git submodule at `vendor/rules`. If `vendor/rules` is empty, run `git submodule update --init` before doing anything else.
+
+@vendor/rules/RULES.md
+@vendor/rules/modules/agents.md
+@vendor/rules/modules/autonomy.md
+
+**Autonomy level: Standard.**
+
+The rules in this file add to the shared ones. Where the two differ, the stricter one wins, unless it's listed below. A change to the shared rules is made in `gayrobot/lab-rules` and reaches this repo only through a PR here that bumps the `vendor/rules` pin.
+
+### Exceptions and gaps in this repo
+
+- **No `labs` module:** this code knows nothing about Savory Air. Its demos import that module.
+- **Stricter here:** a change that weakens a security check needs Skylar's explicit decision, even with green CI.
+- **Known gap: diagrams.** The shared rules ask for `docs/diagrams/`, with an overview and a sequence diagram for each flow a visitor can watch. This repo has none yet. The next PR that changes a flow adds the overview and that flow's diagram.
+
 ## Hard rules
 
 - **No secrets in code, logs, commits, PRs or prompts.** Nothing here ever needs a key. Test keys are generated in memory by the tests.
@@ -16,10 +34,8 @@ The code starts as a copy of the helpdesk's modules at `dc26b4e`, made generic: 
 
 ## Working rules
 
-- Every change goes through a PR. Never push to `main`. CI must pass. Never use `--no-verify`.
 - Both demos pin this repo to a commit. A change here reaches a demo only when that demo bumps its pin in its own reviewed PR, so keep changes small and say in the PR which demos need them.
 - Supply-chain rules are in `.npmrc`: exact pins, a committed `package-lock.json`, a 7-day release cooldown (`min-release-age`) and no install scripts. No runtime dependencies. Prefer Node and WebCrypto platform APIs over packages; each new package gets a review in `docs/dependency-reviews/` first.
-- GitHub Actions and pre-commit hooks are pinned to commit SHAs with the tag in a comment.
 - Node runs the TypeScript directly: erasable syntax only (no enums, namespaces or parameter properties). The code must also run in Cloudflare Workers, where the helpdesk deploys: platform APIs only (WebCrypto, `TextEncoder`), no `node:` imports in `src/`.
 
 ## Commands
